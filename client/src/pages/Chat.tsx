@@ -4,6 +4,10 @@ import ChatMessage from "@/components/ChatMessage";
 import ChatInput from "@/components/ChatInput";
 import EmptyState from "@/components/EmptyState";
 import LoadingIndicator from "@/components/LoadingIndicator";
+import CVGenerationModal from "@/components/CVGenerationModal";
+import { PDFUploadModal } from "@/components/PDFUploadModal";
+import { Button } from "@/components/ui/button";
+import { FileText, Check } from "lucide-react";
 
 interface Message {
   id: string;
@@ -16,6 +20,10 @@ interface Message {
 export default function Chat() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [cvCount, setCvCount] = useState<number>(0);
+  const [showCVModal, setShowCVModal] = useState(false);
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [ragProcessed, setRagProcessed] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
@@ -25,6 +33,30 @@ export default function Chat() {
   useEffect(() => {
     scrollToBottom();
   }, [messages]);
+
+  // Fetch system status on mount - don't auto-show modal
+  useEffect(() => {
+    fetch('/api/status')
+      .then(res => res.json())
+      .then(data => {
+        if (data.cvsLoaded) {
+          setCvCount(data.cvsLoaded);
+        }
+      })
+      .catch(err => {
+        console.error('Failed to fetch status:', err);
+      });
+  }, []);
+
+  const handleGenerationComplete = () => {
+    // Refresh the CV count
+    fetch('/api/status')
+      .then(res => res.json())
+      .then(data => {
+        setCvCount(data.cvsLoaded || 0);
+      })
+      .catch(err => console.error('Failed to refresh status:', err));
+  };
 
   const handleSendMessage = async (content: string) => {
     const userMessage: Message = {
@@ -37,89 +69,82 @@ export default function Chat() {
     setMessages(prev => [...prev, userMessage]);
     setIsLoading(true);
 
-    // TODO: Replace with actual API call
-    setTimeout(() => {
-      const mockResponse: Message = {
+    try {
+      const response = await fetch('/api/ask', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ question: content }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to get response from server');
+      }
+
+      const data = await response.json();
+
+      const assistantMessage: Message = {
         id: (Date.now() + 1).toString(),
         role: "assistant",
-        content: getMockResponse(content),
-        sources: getMockSources(content),
+        content: data.answer,
+        sources: data.sources,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
-      setMessages(prev => [...prev, mockResponse]);
+
+      setMessages(prev => [...prev, assistantMessage]);
+    } catch (error) {
+      console.error('Error:', error);
+      const errorMessage: Message = {
+        id: (Date.now() + 1).toString(),
+        role: "assistant",
+        content: "Sorry, I encountered an error processing your question. Please make sure the server is running and the OpenAI API key is configured.",
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setMessages(prev => [...prev, errorMessage]);
+    } finally {
       setIsLoading(false);
-    }, 1500);
-  };
-
-  // TODO: Remove mock functionality
-  const getMockResponse = (question: string) => {
-    const lower = question.toLowerCase();
-    
-    if (lower.includes('python')) {
-      return `Based on the CVs, I found 5 candidates with Python experience:
-
-1. John Smith - 5 years of Python development, specializing in backend APIs
-2. Sarah Johnson - Python data science expert with 3 years of experience
-3. Michael Chen - Full-stack developer with Python backend experience
-4. Emma Williams - ML engineer specializing in Python and TensorFlow
-5. David Brown - 2 years Python automation scripting`;
     }
-    
-    if (lower.includes('upc') || lower.includes('graduated')) {
-      return `I found 3 candidates who graduated from UPC (Universitat Politècnica de Catalunya):
-
-1. Maria Garcia - Computer Science, 2019
-2. Carlos Rodriguez - Software Engineering, 2020
-3. Ana Martinez - Data Science, 2021`;
-    }
-    
-    if (lower.includes('machine learning') || lower.includes('ml')) {
-      return `Here are candidates with machine learning skills:
-
-1. Emma Williams - ML Engineer, 4 years experience with TensorFlow and PyTorch
-2. James Lee - Data Scientist with ML focus, 3 years
-3. Sarah Johnson - Applied ML in healthcare analytics, 2 years`;
-    }
-    
-    if (lower.includes('react') || lower.includes('frontend')) {
-      return `Frontend developers with React experience:
-
-1. Alex Thompson - Senior React Developer, 6 years experience
-2. Jessica Kim - Frontend specialist with React and TypeScript
-3. Tom Anderson - Full-stack with React focus, 4 years`;
-    }
-    
-    return `I've searched through all 28 CVs. Based on your query "${question}", I can help you find relevant candidates. Could you provide more specific criteria such as:
-- Technical skills (e.g., programming languages, frameworks)
-- Years of experience
-- Education background
-- Industry experience
-- Specific roles or positions`;
-  };
-
-  // TODO: Remove mock functionality
-  const getMockSources = (question: string): string[] => {
-    const lower = question.toLowerCase();
-    
-    if (lower.includes('python')) {
-      return ['John_Smith_CV.pdf', 'Sarah_Johnson_CV.pdf', 'Michael_Chen_CV.pdf'];
-    }
-    if (lower.includes('upc')) {
-      return ['Maria_Garcia_CV.pdf', 'Carlos_Rodriguez_CV.pdf', 'Ana_Martinez_CV.pdf'];
-    }
-    if (lower.includes('machine learning') || lower.includes('ml')) {
-      return ['Emma_Williams_CV.pdf', 'James_Lee_CV.pdf', 'Sarah_Johnson_CV.pdf'];
-    }
-    if (lower.includes('react')) {
-      return ['Alex_Thompson_CV.pdf', 'Jessica_Kim_CV.pdf', 'Tom_Anderson_CV.pdf'];
-    }
-    
-    return [];
   };
 
   return (
     <div className="flex flex-col h-screen">
-      <ChatHeader cvCount={28} />
+      <ChatHeader cvCount={cvCount} />
+      
+      {/* Ready Status Banner */}
+      {ragProcessed && cvCount > 0 && (
+        <div className="border-b bg-green-50 dark:bg-green-950/20">
+          <div className="max-w-5xl mx-auto px-4 py-3">
+            <div className="flex items-center gap-2 text-green-700 dark:text-green-400">
+              <div className="flex items-center justify-center w-5 h-5 rounded-full bg-green-700 dark:bg-green-400">
+                <Check className="h-3 w-3 text-white dark:text-green-950" />
+              </div>
+              <span className="font-medium">Ready to ask questions about {cvCount} CVs</span>
+            </div>
+          </div>
+        </div>
+      )}
+      
+      {/* Toolbar with action buttons */}
+      <div className="border-b bg-background">
+        <div className="max-w-5xl mx-auto px-4 py-3">
+          <div className="flex items-center gap-3">
+            <Button 
+              variant="default"
+              size="lg"
+              onClick={() => setShowCVModal(true)}
+              className="gap-2 font-semibold shadow-sm hover:shadow-md transition-all"
+            >
+              <FileText className="h-4 w-4" />
+              1. Generate CVs
+            </Button>
+            <PDFUploadModal 
+              disabled={cvCount === 0} 
+              onComplete={() => setRagProcessed(true)}
+            />
+          </div>
+        </div>
+      </div>
       
       <main className="flex-1 overflow-y-auto">
         <div className="max-w-5xl mx-auto px-4 py-6">
@@ -148,6 +173,12 @@ export default function Chat() {
       </main>
       
       <ChatInput onSend={handleSendMessage} disabled={isLoading} />
+      
+      <CVGenerationModal
+        isOpen={showCVModal}
+        onClose={() => setShowCVModal(false)}
+        onGenerationComplete={handleGenerationComplete}
+      />
     </div>
   );
 }

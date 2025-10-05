@@ -18,6 +18,32 @@ if (!fs.existsSync(OUTPUT_DIR)) {
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 }
 
+// Progress tracking for CV generation
+interface CVGenerationProgress {
+  currentCV: number;
+  totalCVs: number;
+  stage: 'generating' | 'complete' | 'error';
+  currentName?: string;
+}
+
+let cvGenerationProgress: CVGenerationProgress | null = null;
+
+export function getCVGenerationProgress(): CVGenerationProgress | null {
+  return cvGenerationProgress;
+}
+
+export function resetCVGenerationProgress() {
+  cvGenerationProgress = null;
+}
+
+export function markCVGenerationComplete(count: number) {
+  cvGenerationProgress = {
+    currentCV: count,
+    totalCVs: count,
+    stage: 'complete'
+  };
+}
+
 // Utility to clean the CV output directory
 export function cleanCVDirectory() {
   if (fs.existsSync(OUTPUT_DIR)) {
@@ -159,9 +185,22 @@ async function generateCV(): Promise<CV> {
     duration: `${faker.date.past({ years: 5 }).getFullYear()} - ${faker.date.recent().getFullYear()}`,
     description: 'Placeholder'
   }));
-  
+
+  const universities = [
+    "Stanford University",
+    "Harvard University",
+    "Massachusetts Institute of Technology",
+    "University of Oxford",
+    "University of Cambridge",
+    "Princeton University",
+    "Yale University",
+    "Columbia University",
+    "University of California, Berkeley",
+    "California Institute of Technology"
+  ];
+
   const education = Array.from({ length: faker.number.int({ min: 1, max: 2 }) }, () => ({
-    institution: faker.company.name() + ' University',
+    institution: faker.helpers.arrayElement(universities),
     degree: faker.helpers.arrayElement([
       'Bachelor of Science in Computer Science',
       'Master of Business Administration',
@@ -275,8 +314,23 @@ async function generateAllCVs(count: number = NUM_CVS, photoCount: number = 0) {
   const photoText = photoCount > 0 ? ` (first ${photoCount} with profile photos)` : '';
   console.log(`Generating ${count} CVs${photoText} with realistic AI-generated text...`);
   
+  // Initialize progress tracking
+  cvGenerationProgress = {
+    currentCV: 0,
+    totalCVs: count,
+    stage: 'generating'
+  };
+  
   for (let i = 1; i <= count; i++) {
     const cv = await generateCV();
+    
+    // Update progress
+    cvGenerationProgress = {
+      currentCV: i,
+      totalCVs: count,
+      stage: 'generating',
+      currentName: cv.name
+    };
     
     // Only generate photos for the first N CVs
     if (i <= photoCount) {

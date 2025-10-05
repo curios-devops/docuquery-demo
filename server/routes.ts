@@ -1,4 +1,4 @@
-import { cleanCVDirectory } from "./generate-cvs";
+import { cleanCVDirectory, getCVGenerationProgress, resetCVGenerationProgress, markCVGenerationComplete } from "./generate-cvs";
 import { embedAllPDFs, getEmbeddingProgress, resetEmbeddingProgress } from "./embedding-utils";
 
 // Clean CV directory on server start for a clean environment
@@ -71,28 +71,53 @@ export async function registerRoutes(app: Express): Promise<Server> {
 			const photoText = numPhotos > 0 ? ` (${numPhotos} with photos)` : '';
 			console.log(`Generating ${numCVs} CVs${photoText}...`);
 
+			// Reset progress
+			resetCVGenerationProgress();
+
 			// Clear existing cache
 			clearCache();
 
-			// Generate CVs (this will override existing ones)
-			await generateAllCVs(numCVs, numPhotos);
-
-			// Reload CVs into cache
-			const reloadedCVs = await loadAllCVs();
+			// Start generation asynchronously
+			generateAllCVs(numCVs, numPhotos).then(async () => {
+				console.log('CV generation completed, loading CVs into cache...');
+				// Reload CVs into cache
+				await loadAllCVs();
+				console.log('CVs loaded into cache');
+				
+				// Now mark as complete (after CVs are fully loaded)
+				markCVGenerationComplete(numCVs);
+			}).catch(error => {
+				console.error('CV generation failed:', error);
+			});
 
 			res.json({
 				success: true,
-				cvsGenerated: reloadedCVs.length,
-				message: `Successfully generated ${reloadedCVs.length} CVs${photoText}`,
+				message: 'CV generation started',
 				timestamp: new Date().toISOString()
 			});
 		} catch (error) {
-			console.error('Error generating CVs:', error);
+			console.error('Error starting CV generation:', error);
 			res.status(500).json({
 				success: false,
-				error: error instanceof Error ? error.message : 'Failed to generate CVs'
+				error: error instanceof Error ? error.message : 'Failed to start CV generation'
 			});
 		}
+	});
+
+	// GET /api/generate-progress - Get CV generation progress
+	app.get("/api/generate-progress", async (req, res) => {
+		const progress = getCVGenerationProgress();
+		
+		if (!progress) {
+			return res.json({
+				currentCV: 0,
+				totalCVs: 0,
+				stage: 'idle',
+				currentName: ''
+			});
+		}
+
+		res.json(progress);
 	});
 
 	// POST /api/embed-pdfs - Process PDFs and create embeddings

@@ -33,6 +33,7 @@ export default function CVGenerationModal({
     setProgress(0);
 
     try {
+      // Start generation
       const response = await fetch('/api/generate-cvs', {
         method: 'POST',
         headers: {
@@ -42,24 +43,54 @@ export default function CVGenerationModal({
       });
 
       if (!response.ok) {
-        throw new Error('Failed to generate CVs');
+        throw new Error('Failed to start CV generation');
       }
 
-      // Simulate progress updates (in a real app, you'd get progress from the server)
-      for (let i = 1; i <= cvCount; i++) {
-        await new Promise(resolve => setTimeout(resolve, 200)); // Simulate delay
-        setProgress(i);
-      }
+      // Poll for progress updates
+      const pollInterval = setInterval(async () => {
+        try {
+          const progressRes = await fetch('/api/generate-progress');
+          const progressData = await progressRes.json();
+          
+          if (progressData.stage === 'generating') {
+            setProgress(progressData.currentCV);
+          } else if (progressData.stage === 'complete') {
+            clearInterval(pollInterval);
+            setProgress(cvCount);
+            
+            // Wait for backend to finish loading CVs into cache
+            setTimeout(async () => {
+              // Verify CVs are loaded
+              const statusRes = await fetch('/api/status');
+              const statusData = await statusRes.json();
+              
+              if (statusData.cvsLoaded > 0) {
+                onGenerationComplete();
+                onClose();
+                setIsGenerating(false);
+                setProgress(0);
+              } else {
+                // If not loaded yet, wait a bit more
+                setTimeout(() => {
+                  onGenerationComplete();
+                  onClose();
+                  setIsGenerating(false);
+                  setProgress(0);
+                }, 1000);
+              }
+            }, 1000);
+          }
+        } catch (err) {
+          console.error('Error fetching progress:', err);
+        }
+      }, 500); // Poll every 500ms
 
-      // Wait a bit more for the server to finish
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      // Safety timeout to clear interval after 5 minutes
+      setTimeout(() => clearInterval(pollInterval), 300000);
 
-      onGenerationComplete();
-      onClose();
     } catch (error) {
       console.error('Error generating CVs:', error);
       alert('Failed to generate CVs. Please try again.');
-    } finally {
       setIsGenerating(false);
       setProgress(0);
     }

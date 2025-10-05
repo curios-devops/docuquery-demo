@@ -168,7 +168,7 @@ export async function queryRAG(question: string): Promise<{
 
   // Build context from relevant CVs
   const context = relevantCVs
-    .map((cv, idx) => `[CV ${idx + 1}: ${cv.filename}]\n${cv.content}`)
+    .map((cv) => `[Source: ${cv.filename}]\n${cv.content}`)
     .join('\n\n---\n\n');
 
   // Create prompt for OpenAI
@@ -176,7 +176,11 @@ export async function queryRAG(question: string): Promise<{
 You will be provided with relevant CV excerpts and a question. 
 Answer the question based ONLY on the information provided in the CVs.
 If you cannot answer based on the provided CVs, say so clearly.
-Always cite which CV(s) you're referring to by mentioning the CV number.`;
+
+IMPORTANT FORMATTING RULES:
+1. Always refer to CVs by their filename (e.g., "cv_001.pdf", "cv_015.pdf") NOT by numbers like "CV 1" or "CV 2"
+2. Use PLAIN TEXT only - no bold (**), italics, or special markdown formatting
+3. Keep your answer clear and concise`;
 
   const userPrompt = `Context from CVs:
 ${context}

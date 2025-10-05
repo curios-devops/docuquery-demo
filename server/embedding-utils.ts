@@ -50,8 +50,8 @@ interface EmbeddingProgress {
 // Global progress state
 let embeddingProgress: EmbeddingProgress | null = null;
 
-// Simple in-memory vector store (ChromaDB alternative for demo)
-// This showcases vector similarity without needing a ChromaDB server
+// Simple in-memory vector store 
+// This showcases vector similarity 
 interface VectorDoc {
   id: string;
   content: string;
